@@ -4,6 +4,20 @@ Content-based music recommender: по названию трека и артис�
 
 Вектор трека: **11 аудио-признаков** (после RobustScaler) + **one-hot жанров** (MultiLabelBinarizer). Популярность и имя в similarity не входят.
 
+> **Важно:** API и Docker **не работают на «сыром» CSV** с Kaggle/Hugging Face. Нужны готовые артефакты в `artifacts/` (матрица признаков + meta + scaler + MLB), которые собираются в `notebooks/01_recommender.ipynb`. Либо клонируйте этот репозиторий с уже выложенными `*.joblib`, либо прогоните ноутбук сами.
+
+## Датасет (откуда скачать)
+
+Использовался публичный **Spotify Tracks Dataset** (~114 000 строк, ~125 жанров). Колонки: `track_id`, `artists`, `track_name`, audio features (`danceability`, `energy`, …), `track_genre` и др.
+
+**Скачать CSV:**
+
+- Kaggle: [Spotify Tracks Dataset (maharshipandya)](https://www.kaggle.com/datasets/maharshipandya/-spotify-tracks-dataset) — нужен аккаунт Kaggle  
+- Hugging Face (тот же датасет): [maharshipandya/spotify-tracks-dataset](https://huggingface.co/datasets/maharshipandya/spotify-tracks-dataset)  
+- Альтернатива с тем же порядком величины: [vancenceho/spotify-tracks](https://huggingface.co/datasets/vancenceho/spotify-tracks) (~114k rows)
+
+Положите файл, например, как `dataset.csv` и укажите путь в ноутбуке. **Подставление другого CSV без пересборки артефактов сломает рекомендации** (другие `track_id`, жанры, шкалы).
+
 ## Структура проекта
 
 ```
@@ -15,7 +29,7 @@ spotify-recommender/
 │   └── 01_recommender.ipynb
 ├── artifacts/
 │   ├── scaler.joblib
-│   ├── X_scaled.joblib   # матрица признаков (X_combined)
+│   ├── features_matrix.joblib   # X_combined (~86 MB), в коде также ищется X_scaled.joblib
 │   ├── mlb.joblib
 │   └── tracks_meta.csv
 ├── requirements.txt
@@ -95,12 +109,21 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 ## Как получены артефакты
 
-1. Датасет Spotify-like CSV (~114k строк).
-2. Дедупликация по `track_id`, жанры агрегируются в список для MLB.
-3. `RobustScaler` на аудио, жанры one-hot, `X_combined`.
-4. Сохранение: `scaler`, `X_scaled`, `mlb`, `tracks_meta.csv` (см. ноутбук).
+1. Скачать датасет (см. раздел выше) → `dataset.csv`.
+2. Открыть `notebooks/01_recommender.ipynb`, прогнать ячейки: дедуп по `track_id` → ~89.7k треков, `groupby` + list жанров, MLB, `RobustScaler`, `X_combined`.
+3. Сохранить в `artifacts/`:
+   - `scaler.joblib`
+   - `features_matrix.joblib` (или `X_scaled.joblib`)
+   - `mlb.joblib`
+   - `tracks_meta.csv`
 
-API использует готовую матрицу `X_scaled.joblib`, без пересчёта из CSV при каждом запросе.
+**Только после этого** запускайте `uvicorn` или `docker run`. API читает готовую матрицу, **не** пересчитывает векторы из CSV при запросе.
+
+| Хочу… | Действие |
+|--------|----------|
+| Просто запустить API | Клонировать репо + `docker run` (артефакты уже в `artifacts/`) |
+| Свой CSV / другая выборка | Заново ноутбук → новые `artifacts/` → пересобрать Docker |
+| Только сырой CSV без ноутбука | **Не поддерживается** |
 
 ## Ограничения
 
@@ -115,7 +138,7 @@ Offline: санити-чек на нескольких треках + сравн
 
 ## GitHub
 
-Перед push проверьте размер `artifacts/X_scaled.joblib`. Если файл > 100 MB, используйте [Git LFS](https://git-lfs.github.com/):
+Перед push проверьте размер `artifacts/features_matrix.joblib` (~86 MB; GitHub предупреждает после 50 MB). При росте >100 MB используйте [Git LFS](https://git-lfs.github.com/):
 
 ```bash
 git lfs install
